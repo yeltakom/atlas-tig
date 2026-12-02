@@ -6,13 +6,14 @@
    descends; valley layers fade in. */
 import * as THREE from './vendor/three/three.module.min.js';
 import {OrbitControls} from './vendor/three/OrbitControls.js';
+import {surface} from './tiles.js';
 
 const S={layers:'Layers',sections:'Sections',all:'All',none:'None',other:'Other layers',lines:'Lines to Hasankeyf',
   names:'Place names',sat:'Satellite fragments',lake:'Reservoir and Tigris',orbits:'Orbits',clouds:'Clouds',
   weave:'Woven world',year:'Up to year',records:'records',maker:'Producer',date:'Date',type:'Type',
   placed:'Placed at',src:'Open source',close:'Close',approx:'approximate, by producer seat'};
 const $=id=>document.getElementById(id),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const R=1,HK=[41.41,37.71],mob=innerWidth<760,EARTH_KM=6371,MIN_DIST=1.15;
+const R=1,HK=[41.41,37.71],mob=innerWidth<760,EARTH_KM=6371,MIN_DIST=1.0002;
 
 const renderer=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.setClearColor(0x000000,1);
@@ -28,7 +29,7 @@ camera.position.copy(pos(HK[0]-14,HK[1]+2,2.5));camera.lookAt(0,0,0);
 /* altitude: units above the surface, and the same in km. Layers read ALT.v each frame. */
 const ALT={v:1.5,km:9550};
 function altitude(){ALT.v=camera.position.length()-R;ALT.km=ALT.v*EARTH_KM;
-  camera.near=Math.max(.0004,ALT.v*.02);camera.far=Math.max(12,ALT.v*40);camera.updateProjectionMatrix();}
+  camera.near=Math.max(2e-7,ALT.v*.02);   /* a floor of a few metres: a larger one clips the ground away as the camera comes down */camera.far=Math.max(12,ALT.v*40);camera.updateProjectionMatrix();}
 /* 0 below a, 1 above b */
 const ramp=(x,a,b)=>Math.min(1,Math.max(0,(x-a)/(b-a)));
 
@@ -74,15 +75,21 @@ const COR=await fetch('data/korpus.json').then(r=>r.json());
 const byId=Object.fromEntries(COR.map(k=>[k.id,k]));
 const rnd=(a,b)=>a+Math.random()*(b-a),gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5;
 
-/* reservoir outline (525 m model) and the Tigris */
-const lakeG=new THREE.Group();scene.add(lakeG);
-{const p=G.gol.map(q=>pos(q[0],q[1],R*1.0015));
+/* The reservoir outline is the 525 m model (computed, unverified), so it is drawn at 525 m: on the
+   terrain it lands on the contour itself rather than floating above the valley.
+   The Tigris downstream is a schematic line, world furniture, and fades out on the way down. */
+const lakeG=new THREE.Group(),riverG=new THREE.Group();scene.add(lakeG,riverG);
+{const KOT=1+525/6371000;
+ const p=G.gol.map(q=>pos(q[0],q[1],R*KOT+8e-6));
  lakeG.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(p),new THREE.LineBasicMaterial({color:0xff3df0})));
  const D=[[39.9,38.35],[40.2,37.91],[41.0,37.82],[41.41,37.71],[41.85,37.53],[42.2,37.3],[43.1,36.35],[43.7,34.6],
    [44.4,33.3],[45.8,32.5],[47.2,31.8],[47.4,31.0],[47.8,30.5],[48.5,30.0]],q=[];
  for(let i=0;i<D.length-1;i++)for(let t=0;t<1;t+=.1)
    q.push(pos(D[i][0]+(D[i+1][0]-D[i][0])*t,D[i][1]+(D[i+1][1]-D[i][1])*t,R*1.0015));
- lakeG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(q),new THREE.LineBasicMaterial({color:0xffffff})));}
+ riverG.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(q),new THREE.LineBasicMaterial({color:0xffffff})));}
+
+/* the ground itself: satellite imagery and terrain, loaded as the camera descends */
+const surf=surface(scene,R,pos,{exaggeration:1});
 
 /* cities: dot, name, arc to Hasankeyf */
 const arcG=new THREE.Group(),nameG=new THREE.Group();scene.add(arcG,nameG);
@@ -180,7 +187,7 @@ const shown=m=>SEC[m.userData.sec].on&&(!m.userData.k.yil||m.userData.k.yil<=yea
 function apply(){let n=0;sheets.forEach(m=>{m.visible=shown(m);if(m.visible)n++;});
   PLACE.forEach(y=>{const v=y.recs.some(m=>m.visible);
     if(y.arc)y.arc.visible=L.lines&&v;y.dot.visible=v;y.lab.visible=L.names&&v;});
-  satG.visible=L.sat;lakeG.visible=L.lake;orbits.visible=L.orbits;clouds.visible=L.clouds;weave.visible=L.weave;
+  satG.visible=L.sat;lakeG.visible=L.lake;riverG.visible=L.lake;orbits.visible=L.orbits;clouds.visible=L.clouds;weave.visible=L.weave;
   $('count').textContent=n+' / '+sheets.length+' '+S.records;if(sel&&!sel.visible)hideCard();}
 $('layers-b').onclick=()=>{p.hidden=!p.hidden;$('layers-b').setAttribute('aria-expanded',!p.hidden);};if(mob)p.hidden=true;
 
@@ -229,14 +236,28 @@ function loop(now){requestAnimationFrame(loop);altitude();
     if(!calm)m.position.copy(u.p0).addScaledVector(u.n,Math.sin(now*.0004+u.f)*u.s);}
   orbits.children.forEach(l=>l.material.opacity=.3*far);
   clouds.material.opacity=L.clouds?far*.5:0;
+  if(weave.children[0])weave.children[0].material.opacity=.85*far;
+  const furniture=far>.02;
+  arcG.visible=furniture;nameG.visible=L.names&&furniture;satG.visible=L.sat&&furniture;
+  weave.visible=L.weave&&furniture;corpusG.visible=furniture;riverG.visible=L.lake&&furniture;
+  surf.update(camera,ALT.v,now);
+  /* Both the drag and the wheel are measured against height above the ground, not distance to the
+     centre of the earth. Otherwise the last thousand kilometres take as many turns of the wheel as
+     the first, and near the valley a single drag throws the camera across the province. */
+  controls.rotateSpeed=Math.max(.04,Math.min(.5,ALT.v*.6));
+  const step=1-.12*ALT.v/camera.position.length();
+  controls.zoomSpeed=Math.max(.002,Math.min(4,Math.log(Math.max(.5,step))/Math.log(.95)));
   if(flight){const t=Math.min(1,(now-flight.t0)/1100),e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2,
     d=flight.a.length()+(flight.b.length()-flight.a.length())*e;
     camera.position.copy(flight.a).lerp(flight.b,e).setLength(d);if(t>=1)flight=null;}
   const k=Math.min(1.6,camera.position.length()/2.4);
   nameG.children.forEach(s=>s.scale.set(s.userData.w/40*.022*k,.022*k,1));
   orbits.rotation.y+=calm?0:.0003;controls.update();
+  /* keep the eye above the ground it is looking at, with 250 m to spare */
+  {const floor=R*(1+(surf.groundAt(camera.position.clone().normalize())+250)/6371000);
+   if(camera.position.length()<floor)camera.position.setLength(floor);}
   scaleBox.textContent=(ALT.km>999?Math.round(ALT.km/100)*100+' km':ALT.km>99?Math.round(ALT.km)+' km':ALT.km.toFixed(1)+' km')+' up';
   renderer.render(scene,camera);}
 apply();requestAnimationFrame(loop);
-window.__globe={scene,camera,sheets,controls,PLACE,showCard,SEC,apply,ALT};
+window.__globe={scene,camera,sheets,controls,PLACE,showCard,SEC,apply,ALT,surf};
 $('info-b').onclick=()=>{$('info').hidden=!$('info').hidden;};
