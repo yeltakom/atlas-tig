@@ -10,7 +10,7 @@ import {surface} from './tiles.js';
 
 const S={layers:'Layers',sections:'Sections',all:'All',none:'None',other:'Other layers',lines:'Lines to Hasankeyf',
   names:'Place names',sat:'Satellite fragments',lake:'Reservoir and Tigris',orbits:'Orbits',clouds:'Clouds',
-  weave:'Woven world',year:'Up to year',records:'records',maker:'Producer',date:'Date',type:'Type',
+  weave:'Woven world',ground:'Ground imagery',year:'Up to year',records:'records',maker:'Producer',date:'Date',type:'Type',
   placed:'Placed at',src:'Open source',close:'Close',approx:'approximate, by producer seat'};
 const $=id=>document.getElementById(id),esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const R=1,HK=[41.41,37.71],mob=innerWidth<760,EARTH_KM=6371,MIN_DIST=1.0002;
@@ -54,7 +54,7 @@ load('corpus/kara.png').then(im=>{const w=im.width,h=im.height,c=document.create
   weave.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),
     new THREE.LineBasicMaterial({color:0xffffff,transparent:true,opacity:.85})));});
 
-const L={lines:true,names:!mob,sat:true,lake:true,orbits:true,weave:true,clouds:true};
+const L={lines:true,names:!mob,sat:true,lake:true,orbits:true,weave:true,clouds:true,ground:true};
 /* clouds: MODIS Terra true colour, 19 July 2019, thresholded to black and white and baked into
    corpus/clouds.png. The live GIBS service answers only intermittently, so the mask is stored. */
 load('corpus/clouds.png').then(im=>{const t=new THREE.Texture(im);t.needsUpdate=true;t.anisotropy=4;
@@ -176,7 +176,7 @@ p.innerHTML='<h2>'+S.sections+'</h2><div class="r"><button type="button" id="b-a
 Object.entries(SEC).forEach(([b,o])=>{const l=document.createElement('label');
   l.innerHTML='<input type="checkbox" checked><i>'+String(b).padStart(2,'0')+'</i><span>'+esc(o.name)+'</span><em>'+o.n+'</em>';
   $('sl').appendChild(l);l.firstChild.onchange=e=>{o.on=e.target.checked;apply();};});
-[['lines',S.lines],['names',S.names],['lake',S.lake],['sat',S.sat],['orbits',S.orbits],['weave',S.weave],['clouds',S.clouds]]
+[['lines',S.lines],['names',S.names],['lake',S.lake],['ground',S.ground],['sat',S.sat],['orbits',S.orbits],['weave',S.weave],['clouds',S.clouds]]
  .forEach(([k,name])=>{const l=document.createElement('label');
   l.innerHTML='<input type="checkbox"'+(L[k]?' checked':'')+'><i></i><span>'+name+'</span>';
   $('ol').appendChild(l);l.firstChild.onchange=e=>{L[k]=e.target.checked;apply();};});
@@ -240,7 +240,7 @@ function loop(now){requestAnimationFrame(loop);altitude();
   const furniture=far>.02;
   arcG.visible=furniture;nameG.visible=L.names&&furniture;satG.visible=L.sat&&furniture;
   weave.visible=L.weave&&furniture;corpusG.visible=furniture;riverG.visible=L.lake&&furniture;
-  surf.update(camera,ALT.v,now);
+  surf.update(camera,L.ground?ALT.v:9,now);
   /* Both the drag and the wheel are measured against height above the ground, not distance to the
      centre of the earth. Otherwise the last thousand kilometres take as many turns of the wheel as
      the first, and near the valley a single drag throws the camera across the province. */
